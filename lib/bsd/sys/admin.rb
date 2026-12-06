@@ -77,7 +77,7 @@ module Sys
 
     # Returns the username associated with the process's effective user ID.
     #
-    # On BSD, pass "session: true" to return the session login name instead.
+    # Pass "session: true" to return the session login name instead.
     # Raises an Error if the session login name cannot be retrieved.
     #--
     # On BSD, the login name is stored as a per-session kernel attribute.

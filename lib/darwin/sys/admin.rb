@@ -67,14 +67,21 @@ module Sys
 
     # Returns the login for the current process.
     #
-    def self.get_login
-      buf = FFI::MemoryPointer.new(:char, 256)
+    # Pass "session: true" to return the session login name instead.
+    # Raises an Error if the session login name cannot be retrieved.
+    #
+    def self.get_login(session: false)
+      if session
+        buf = FFI::MemoryPointer.new(:char, 256)
 
-      if getlogin_r(buf, buf.size) != 0
-        raise Error, "getlogin_r function failed: #{strerror(FFI.errno)}"
+        if getlogin_r(buf, buf.size) != 0
+          raise Error, "getlogin_r function failed: #{strerror(FFI.errno)}"
+        end
+
+        buf.read_string
+      else
+        get_user(geteuid()).name
       end
-
-      buf.read_string
     end
 
     # Returns a User object for the given name or uid. Raises an error

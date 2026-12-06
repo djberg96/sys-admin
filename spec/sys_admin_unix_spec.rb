@@ -25,6 +25,26 @@ RSpec.describe Sys::Admin, :unix do
         expect(described_class.get_login).to be_a(String)
         expect(described_class.get_login.length).to be > 0
       end
+
+      example 'returns the effective user name by default' do
+        expect(described_class.get_login).to eq(Etc.getpwuid(Process.euid).name)
+      end
+
+      example 'returns the session login when requested' do
+        allow(described_class).to receive(:getlogin_r) do |buffer, _size|
+          buffer.write_string('session-user')
+          0
+        end
+
+        expect(described_class.get_login(session: true)).to eq('session-user')
+      end
+
+      example 'raises an error when the session login cannot be retrieved' do
+        allow(described_class).to receive(:getlogin_r).and_return(1)
+
+        expect { described_class.get_login(session: true) }
+          .to raise_error(Sys::Admin::Error, /getlogin_r function failed/)
+      end
     end
 
     describe 'get_user' do
