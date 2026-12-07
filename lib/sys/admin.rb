@@ -17,8 +17,6 @@ require 'rbconfig'
 case RbConfig::CONFIG['host_os']
   when /linux/i
     require_relative '../linux/sys/admin'
-  when /sunos|solaris/i
-    require_relative '../sunos/sys/admin'
   when /cygwin|mingw|mswin|windows|dos/i
     require_relative '../windows/sys/admin'
   when /darwin|mach/i

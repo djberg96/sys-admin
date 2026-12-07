@@ -12,7 +12,6 @@
 * lib/darwin/sys/admin.rb
 * lib/linux/sys/admin.rb
 * lib/bsd/sys/admin.rb
-* lib/sunos/sys/admin.rb
 * lib/sys/admin/common.rb
 * lib/sys/admin/custom.rb
 * spec/spec_helper.rb
