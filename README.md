@@ -67,6 +67,10 @@ The `options` hash is for MS Windows only, and allows you to restrict the
 search based on the options you provide, e.g. 'domain' or 'localaccount'.
    
 ## User class
+User objects compare and sort by name, using Ruby's case-sensitive string
+ordering. Users with the same name compare equal, regardless of other attributes.
+An unnamed user cannot be ordered against another user.
+
 ### User (Windows)
 The User class has the following attributes on MS Windows systems:
 	
@@ -107,6 +111,9 @@ The User class has the following attributes on Unix systems:
   * expire
 
 ## Group Classes
+Group objects compare and sort by name in the same way. Groups compare only
+with groups, and users compare only with users.
+
 ### Group (Windows)
 The Group class has the following attributes on MS Windows systems:
 	
@@ -150,7 +157,6 @@ progressively worse over time. Do not be surprised by significant slowdowns
 if you opt to collect it.
 
 ## Future Plans
-* Make the User and Group objects comparable.
 * Add ability to add, configure and delete users on Unix platforms.
 
 ## Known Bugs

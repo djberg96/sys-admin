@@ -36,6 +36,15 @@ module Sys
 
     # The User class encapsulates the information found in /etc/passwd.
     class User
+      include Comparable
+
+      # Compare users by name. Unnamed users cannot be ordered.
+      def <=>(other)
+        return nil unless other.is_a?(User) && name && other.name
+
+        name <=> other.name
+      end
+
       # The user name associated with the account.
       attr_accessor :name
 
@@ -110,6 +119,15 @@ module Sys
 
     # The Group class encapsulates information found in /etc/group.
     class Group
+      include Comparable
+
+      # Compare groups by name. Unnamed groups cannot be ordered.
+      def <=>(other)
+        return nil unless other.is_a?(Group) && name && other.name
+
+        name <=> other.name
+      end
+
       # The name of the group.
       attr_accessor :name
 

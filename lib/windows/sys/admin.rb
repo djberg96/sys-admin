@@ -726,6 +726,15 @@ module Sys
 
     # The User class encapsulates the information typically found within an /etc/passwd entry.
     class User
+      include Comparable
+
+      # Compare users by name. Unnamed users cannot be ordered.
+      def <=>(other)
+        return nil unless other.is_a?(User) && name && other.name
+
+        name <=> other.name
+      end
+
       # An account for users whose primary account is in another domain.
       TEMP_DUPLICATE = 0x0100
 
@@ -919,6 +928,15 @@ module Sys
 
     # The Group class encapsulates the information typically found within an /etc/group entry.
     class Group
+      include Comparable
+
+      # Compare groups by name. Unnamed groups cannot be ordered.
+      def <=>(other)
+        return nil unless other.is_a?(Group) && name && other.name
+
+        name <=> other.name
+      end
+
       # Short description of the object.
       attr_accessor :caption
 
