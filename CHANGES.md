@@ -1,3 +1,9 @@
+## 2.0.0 - ???
+* Solaris support has been removed.
+* The get_login method now accepts an optional `session` argument that controls
+  the underlying behavior.
+* Updates for BSD.
+
 ## 1.9.0 - 17-Feb-2026
 * The win32ole and win32-registry gems are now dependencies for Windows since
   Ruby 4.x does not bundle those automatically.
