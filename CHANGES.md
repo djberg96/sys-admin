@@ -2,7 +2,7 @@
 * Solaris support has been removed.
 * The get_login method now accepts an optional `session` argument that controls
   the underlying behavior.
-* Updates for BSD.
+* Updates for BSD, including lastlog collection.
 * Users and groups are now comparable.
 
 ## 1.9.0 - 17-Feb-2026
