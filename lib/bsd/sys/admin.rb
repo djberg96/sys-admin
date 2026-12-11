@@ -13,6 +13,7 @@ module Sys
     # :no-doc:
     BUF_MAX = 65536 # Max buffer for retry
     USERPROCESS = 4
+    UTXDB_LASTLOGIN = 0
 
     private_constant :BUF_MAX
 
@@ -262,17 +263,20 @@ module Sys
     # Get lastlog information for the given user.
     def self.get_lastlog_info(user)
       begin
-        return nil if setutxdb(1, nil) != 0 # UTXDB_LASTLOGIN
+        return nil if setutxdb(1, nil) != UTXDB_LASTLOGIN
 
         until (ptr = getutxent).null?
           utmpx = UtmpxStruct.new(ptr)
           next unless utmpx[:ut_type] == USERPROCESS
           next unless utmpx[:ut_user].to_s == user
 
-          tv = utmpx[:ut_tv]
-          return { time: Time.at(tv[:tv_sec], tv[:tv_usec]),
-                   line: utmpx[:ut_line].to_s, host: utmpx[:ut_host].to_s }
+          return {
+            time: Time.at(utmpx[:ut_tv][:tv_sec], utmpx[:ut_tv][:tv_usec]),
+            line: utmpx[:ut_line].to_s,
+            host: utmpx[:ut_host].to_s
+          }
         end
+
         nil
       ensure
         endutxent
