@@ -120,7 +120,7 @@ module Sys
     #
     def self.get_user(uid)
       buf  = FFI::MemoryPointer.new(:char, 1024)
-      pbuf = FFI::MemoryPointer.new(PasswdStruct)
+      pbuf = FFI::MemoryPointer.new(:pointer)
       temp = PasswdStruct.new
 
       if uid.is_a?(String)
