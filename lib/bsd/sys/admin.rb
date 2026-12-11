@@ -21,7 +21,7 @@ module Sys
 
     attach_function :getlogin_r, %i[pointer int], :int
     attach_function :getpwnam_r, %i[string pointer pointer size_t pointer], :int
-    attach_function :getpwuid_r, %i[long pointer pointer size_t pointer], :int
+    attach_function :getpwuid_r, %i[uid_t pointer pointer size_t pointer], :int
     attach_function :getgrnam_r, %i[string pointer pointer size_t pointer], :int
     attach_function :getgrgid_r, %i[long pointer pointer size_t pointer], :int
     attach_function :getutxent, [], :pointer
