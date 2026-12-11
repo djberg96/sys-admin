@@ -12,21 +12,44 @@ module Sys
   class Admin
     # :no-doc:
     BUF_MAX = 65536 # Max buffer for retry
-    private_constant :BUF_MAX
+    USERPROCESS = 4
+    UTXDB_LASTLOGIN = 0
 
-    # I'm making some aliases here to prevent potential conflicts
-    attach_function :open_c, :open, %i[string int], :int
-    attach_function :pread_c, :pread, %i[int pointer size_t off_t], :ssize_t
-    attach_function :close_c, :close, [:int], :int
+    private_constant :BUF_MAX
+    private_constant :USERPROCESS
+    private_constant :UTXDB_LASTLOGIN
 
     attach_function :getlogin_r, %i[pointer int], :int
     attach_function :getpwnam_r, %i[string pointer pointer size_t pointer], :int
     attach_function :getpwuid_r, %i[long pointer pointer size_t pointer], :int
     attach_function :getgrnam_r, %i[string pointer pointer size_t pointer], :int
     attach_function :getgrgid_r, %i[long pointer pointer size_t pointer], :int
+    attach_function :getutxent, [], :pointer
+    attach_function :setutxdb, %i[int pointer], :int
+    attach_function :endutxent, [], :void
 
     private_class_method :getlogin_r, :getpwnam_r, :getpwuid_r, :getgrnam_r, :getgrgid_r
-    private_class_method :open_c, :pread_c, :close_c
+    private_class_method :getutxent, :setutxdb, :endutxent
+
+    class Timeval < FFI::Struct
+      layout(:tv_sec, :long, :tv_usec, :long)
+    end
+
+    class UtmpxStruct < FFI::Struct
+      layout(
+        :ut_type, :short,
+        :ut_tv, Timeval,
+        :ut_id, [:char, 8],
+        :ut_pid, :pid_t,
+        :ut_user, [:char, 32],
+        :ut_line, [:char, 16],
+        :ut_host, [:char, 128],
+        :ut_spare, [:char, 64]
+      )
+    end
+
+    private_constant :Timeval
+    private_constant :UtmpxStruct
 
     # struct passwd from /usr/include/pwd.h
     class PasswdStruct < FFI::Struct
@@ -63,17 +86,6 @@ module Sys
     end
 
     private_constant :GroupStruct
-
-    # I'm blending the timeval struct in directly here
-    class LastlogStruct < FFI::Struct
-      layout(
-        :ll_time, :int32,
-        :ll_line, [:char, 32],
-        :ll_host, [:char, 256]
-      )
-    end
-
-    private_constant :LastlogStruct
 
     # Returns the username associated with the process's effective user ID.
     #
@@ -240,12 +252,12 @@ module Sys
         u.expire       = Time.at(pwd[:pw_expire])
       end
 
-      log = get_lastlog_info(user.uid)
+      log = get_lastlog_info(user.name)
 
       if log
-        user.login_time = Time.at(log[:ll_time])
-        user.login_device = log[:ll_line].to_s
-        user.login_host = log[:ll_host].to_s
+        user.login_time = log[:time]
+        user.login_device = log[:line]
+        user.login_host = log[:host]
       end
 
       user
@@ -254,26 +266,26 @@ module Sys
     private_class_method :get_user_from_struct
 
     # Get lastlog information for the given user.
-    def self.get_lastlog_info(uid)
-      logfile = '/var/log/lastlog'
-      lastlog = LastlogStruct.new
-
+    def self.get_lastlog_info(user)
       begin
-        fd = open_c(logfile, File::RDONLY)
+        return nil if setutxdb(1, nil) != UTXDB_LASTLOGIN
 
-        if fd >= 0
-          bytes = pread_c(fd, lastlog, lastlog.size, uid * lastlog.size)
-          if bytes < 0
-            raise Error, "pread function failed: #{strerror(FFI.errno)}"
-          end
-        else
-          lastlog = nil # Ignore, most likely improper permissions
+        until (ptr = getutxent).null?
+          utmpx = UtmpxStruct.new(ptr)
+          next unless utmpx[:ut_type] == USERPROCESS
+          next unless utmpx[:ut_user].to_s == user
+
+          return {
+            time: Time.at(utmpx[:ut_tv][:tv_sec], utmpx[:ut_tv][:tv_usec]),
+            line: utmpx[:ut_line].to_s,
+            host: utmpx[:ut_host].to_s
+          }
         end
-      ensure
-        close_c(fd) if fd && fd >= 0
-      end
 
-      lastlog
+        nil
+      ensure
+        endutxent
+      end
     end
 
     private_class_method :get_lastlog_info
