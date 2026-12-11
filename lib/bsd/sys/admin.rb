@@ -16,6 +16,8 @@ module Sys
     UTXDB_LASTLOGIN = 0
 
     private_constant :BUF_MAX
+    private_constant :USERPROCESS
+    private_constant :UTXDB_LASTLOGIN
 
     attach_function :getlogin_r, %i[pointer int], :int
     attach_function :getpwnam_r, %i[string pointer pointer size_t pointer], :int
@@ -45,6 +47,9 @@ module Sys
         :ut_spare, [:char, 64]
       )
     end
+
+    private_constant :Timeval
+    private_constant :UtmpxStruct
 
     # struct passwd from /usr/include/pwd.h
     class PasswdStruct < FFI::Struct

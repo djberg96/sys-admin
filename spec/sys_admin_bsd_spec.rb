@@ -6,7 +6,7 @@ require 'rbconfig'
 
 RSpec.describe Sys::Admin, :unix, if: RbConfig::CONFIG['host_os'].match?(/bsd|dragonfly/i) do
   describe 'FreeBSD last-login records', if: RbConfig::CONFIG['host_os'].match?(/freebsd/i) do
-    let(:entry) { described_class::UtmpxStruct.new }
+    let(:entry) { described_class.const_get(:UtmpxStruct).new }
 
     before do
       entry[:ut_type] = 4
