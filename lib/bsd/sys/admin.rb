@@ -12,6 +12,8 @@ module Sys
   class Admin
     # :no-doc:
     BUF_MAX = 65536 # Max buffer for retry
+    USERPROCESS = 4
+
     private_constant :BUF_MAX
 
     attach_function :getlogin_r, %i[pointer int], :int
@@ -264,7 +266,8 @@ module Sys
 
         until (ptr = getutxent).null?
           utmpx = UtmpxStruct.new(ptr)
-          next unless utmpx[:ut_type] == 4 && utmpx[:ut_user].to_s == user # USER_PROCESS
+          next unless utmpx[:ut_type] == USERPROCESS
+          next unless utmpx[:ut_user].to_s == user
 
           tv = utmpx[:ut_tv]
           return { time: Time.at(tv[:tv_sec], tv[:tv_usec]),
