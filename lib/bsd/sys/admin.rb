@@ -23,7 +23,7 @@ module Sys
     attach_function :getpwnam_r, %i[string pointer pointer size_t pointer], :int
     attach_function :getpwuid_r, %i[uid_t pointer pointer size_t pointer], :int
     attach_function :getgrnam_r, %i[string pointer pointer size_t pointer], :int
-    attach_function :getgrgid_r, %i[long pointer pointer size_t pointer], :int
+    attach_function :getgrgid_r, %i[gid_t pointer pointer size_t pointer], :int
     attach_function :getutxent, [], :pointer
     attach_function :setutxdb, %i[int pointer], :int
     attach_function :endutxent, [], :void
@@ -168,10 +168,7 @@ module Sys
           fun = 'getgrgid_r'
         end
 
-        if pbuf.null?
-          raise SystemCallError.new(fun, val) if val != 0
-          raise Error, "group '#{gid}' not found"
-        end
+        raise SystemCallError.new(fun, val) if val != 0
       rescue Errno::ERANGE
         size += 1024
         raise if size > BUF_MAX

@@ -136,9 +136,9 @@ RSpec.describe Sys::Admin, :unix do
         expect{ described_class.get_group(group_id) }.not_to raise_error
       end
 
-      example 'get_group will raise the expected error for an ENOENT' do
-        allow(described_class).to receive(:getgrgid_r).with(any_args).and_return(2)
-        expect{ described_class.get_group(group_id) }.to raise_error(Sys::Admin::Error)
+      example 'get_group raises ENOENT for an ENOENT from getgrgid_r' do
+        allow(described_class).to receive(:getgrgid_r).and_return(Errno::ENOENT::Errno)
+        expect { described_class.get_group(group_id) }.to raise_error(Errno::ENOENT)
       end
 
       example 'get_group will raise the expected error for a failed getgrxxx function call' do
@@ -148,8 +148,8 @@ RSpec.describe Sys::Admin, :unix do
       end
 
       example 'get_group will not retry failures other than an ERANGE' do
-        allow(described_class).to receive(:getgrgid_r).with(any_args).and_return(35)
-        expect{ described_class.get_group(group_id) }.to raise_error(Sys::Admin::Error)
+        expect(described_class).to receive(:getgrgid_r).once.and_return(Errno::EAGAIN::Errno)
+        expect{ described_class.get_group(group_id) }.to raise_error(Errno::EAGAIN)
       end
     end
 
