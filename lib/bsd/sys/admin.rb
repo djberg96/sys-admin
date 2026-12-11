@@ -124,12 +124,14 @@ module Sys
       temp = PasswdStruct.new
 
       if uid.is_a?(String)
-        if getpwnam_r(uid, temp, buf, buf.size, pbuf) != 0
-          raise Error, "getpwnam_r function failed: #{strerror(FFI.errno)}"
+        err = getpwnam_r(uid, temp, buf, buf.size, pbuf)
+        if err != 0
+          raise Error, "getpwnam_r function failed: #{strerror(err)}"
         end
       else
-        if getpwuid_r(uid, temp, buf, buf.size, pbuf) != 0
-          raise Error, "getpwuid_r function failed: #{strerror(FFI.errno)}"
+        err = getpwuid_r(uid, temp, buf, buf.size, pbuf)
+        if err != 0
+          raise Error, "getpwuid_r function failed: #{strerror(err)}"
         end
       end
 
