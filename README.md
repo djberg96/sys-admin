@@ -39,9 +39,9 @@ Admin.get_user(name, options = {})
 Admin.get_user(uid, options = {})
 ```
 
-Returns a User object based on `name` or `uid`. The `options` hash is
-for MS Windows only, and allows you to restrict the search based on the
-options you provide, e.g. 'domain' or 'localaccount'.
+Returns a User object based on `name` or `uid`. On MS Windows, the `options`
+hash allows you to restrict the search (e.g. `'domain'` or `'localaccount'`).
+On macOS, pass `:lastlog => false` to skip lastlog collection.
    
 ```
 Admin.get_group(name, options = {})
@@ -63,8 +63,9 @@ search based on the options you provide, e.g. 'domain' or 'localaccount'.
 
 Returns an Array of User objects.
    
-The `options` hash is for MS Windows only, and allows you to restrict the
-search based on the options you provide, e.g. 'domain' or 'localaccount'.
+On MS Windows, the `options` hash allows you to restrict the search (e.g.
+`'domain'` or `'localaccount'`). On macOS, pass `:lastlog => false` to skip
+lastlog collection.
    
 ## User class
 User objects compare and sort by name, using Ruby's case-sensitive string
@@ -151,10 +152,10 @@ The underlying implementation is similar to core Ruby's Etc implementation.
 But, in addition to the different interface, I use the re-entrant version
 of the appropriate functions when available.
 
-### OSX
-The slowdown for collecting lastlog information on OSX seems to have gotten
-progressively worse over time. Do not be surprised by significant slowdowns
-if you opt to collect it.
+### macOS
+`Admin.users` collects last-login records in a single `utmpx` wtmp pass rather
+than querying per user, and `Admin.get_user` uses `getlastlogxbyname`. You can
+still pass `:lastlog => false` to either method to skip lastlog collection.
 
 ## Future Plans
 * Add ability to add, configure and delete users on Unix platforms.
