@@ -149,5 +149,23 @@ module Sys
         yield self if block_given?
       end
     end
+
+    # Reads a NULL-terminated C string array (char **) into a Ruby Array.
+    # Returns an empty array if the pointer itself is NULL.
+    def self.read_array_of_string(ptr)
+      return [] if ptr.nil? || ptr.null?
+
+      elements = []
+      loc = ptr
+
+      until (element = loc.read_pointer).null?
+        elements << element.read_string
+        loc += FFI::Type::POINTER.size
+      end
+
+      elements
+    end
+
+    private_class_method :read_array_of_string
   end
 end

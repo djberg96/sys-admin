@@ -13,7 +13,6 @@
 * lib/linux/sys/admin.rb
 * lib/bsd/sys/admin.rb
 * lib/sys/admin/common.rb
-* lib/sys/admin/custom.rb
 * spec/spec_helper.rb
 * spec/sys_admin_universal_spec.rb
 * spec/sys_admin_unix_spec.rb

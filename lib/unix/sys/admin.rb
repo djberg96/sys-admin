@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require_relative '../../sys/admin/custom'
 require_relative '../../sys/admin/common'
 
 # Code used as a fallback for UNIX platforms.
@@ -95,7 +94,7 @@ module Sys
         g.name    = grp[:gr_name]
         g.passwd  = grp[:gr_passwd]
         g.gid     = grp[:gr_gid]
-        g.members = grp[:gr_mem].read_array_of_string
+        g.members = read_array_of_string(grp[:gr_mem])
       end
     end
 
@@ -143,7 +142,7 @@ module Sys
         g.name    = grp[:gr_name]
         g.passwd  = grp[:gr_passwd]
         g.gid     = grp[:gr_gid]
-        g.members = grp[:gr_mem].read_array_of_string
+        g.members = read_array_of_string(grp[:gr_mem])
       end
     end
 

@@ -326,9 +326,24 @@ RSpec.describe Sys::Admin, :unix do
   context 'ffi functions' do
     example 'ffi functions are private' do
       methods = described_class.methods(false).map(&:to_s)
-      expect(methods).not_to include('getlogin')
-      expect(methods).not_to include('getlogin_r')
-      expect(methods).not_to include('strerror')
+      expect(methods).not_to include('getlogin', 'getlogin_r', 'strerror', 'read_array_of_string')
+    end
+
+    example 'does not monkey-patch FFI::Pointer' do
+      expect(FFI::Pointer.instance_methods(false)).not_to include(:read_array_of_string)
+    end
+
+    example 'read_array_of_string returns an empty array for NULL or nil pointers' do
+      expect(described_class.send(:read_array_of_string, FFI::Pointer::NULL)).to eq([])
+      expect(described_class.send(:read_array_of_string, nil)).to eq([])
+    end
+
+    example 'read_array_of_string reads a NULL-terminated array of C strings' do
+      strings = %w[alice bob].map { |s| FFI::MemoryPointer.from_string(s) }
+      array_ptr = FFI::MemoryPointer.new(:pointer, strings.length + 1)
+      array_ptr.write_array_of_pointer(strings + [FFI::Pointer::NULL])
+
+      expect(described_class.send(:read_array_of_string, array_ptr)).to eq(%w[alice bob])
     end
   end
 end
