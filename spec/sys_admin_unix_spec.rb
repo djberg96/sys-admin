@@ -294,6 +294,34 @@ RSpec.describe Sys::Admin, :unix do
         expect(user).to respond_to(:groups)
         expect(user.groups).to be_a(Array)
       end
+
+      example 'user.groups includes the primary group without scanning all groups' do
+        current_user = described_class.get_user(Process.euid)
+        primary_group = described_class.get_group(current_user.gid).name
+        allow(described_class).to receive(:groups)
+
+        expect(current_user.groups).to include(primary_group)
+        expect(described_class).not_to have_received(:groups)
+      end
+
+      example 'user.groups retries with a larger buffer when getgrouplist returns -1' do
+        calls = 0
+        allow(described_class).to receive(:getgrouplist) do |_name, _gid, buf, ngroups|
+          calls += 1
+          next -1 if calls == 1
+
+          buf.write_array_of_uint32([group_id, group_id, 999_999_999])
+          ngroups.write_int(3)
+          0
+        end
+
+        expect(described_class.get_user(user).groups).to eq([described_class.get_group(group_id).name])
+        expect(calls).to eq(2)
+      end
+
+      example 'user.groups returns an empty array when name is nil' do
+        expect(Sys::Admin::User.new.groups).to eq([])
+      end
     end
 
     describe 'Group instance methods' do
@@ -326,7 +354,9 @@ RSpec.describe Sys::Admin, :unix do
   context 'ffi functions' do
     example 'ffi functions are private' do
       methods = described_class.methods(false).map(&:to_s)
-      expect(methods).not_to include('getlogin', 'getlogin_r', 'strerror', 'read_array_of_string')
+      expect(methods).not_to include(
+        'getlogin', 'getlogin_r', 'strerror', 'read_array_of_string', 'getgrouplist', 'groups_for_user'
+      )
     end
 
     example 'does not monkey-patch FFI::Pointer' do
