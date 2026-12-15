@@ -95,19 +95,18 @@ module Sys
     # On BSD, the login name is stored as a per-session kernel attribute.
     #
     def self.get_login(session: false)
-      buf = FFI::MemoryPointer.new(:char, 256)
-
       if session
+        buf = FFI::MemoryPointer.new(:char, 256)
         val = getlogin_r(buf, buf.size)
 
         if val != 0
-          raise Error, "getlogin_r function failed: #{strerror(FFI.errno)}"
+          raise Error, "getlogin_r function failed: #{strerror(val)}"
         end
-      else
-        return get_user(geteuid()).name
-      end
 
-      buf.read_string
+        buf.read_string
+      else
+        get_user(geteuid()).name
+      end
     end
 
     # Returns a User object for the given name or uid. Raises an error

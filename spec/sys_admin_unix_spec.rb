@@ -40,10 +40,12 @@ RSpec.describe Sys::Admin, :unix do
       end
 
       example 'raises an error when the session login cannot be retrieved' do
-        allow(described_class).to receive(:getlogin_r).and_return(1)
+        FFI.errno = 0
+        allow(described_class).to receive(:getlogin_r).and_return(Errno::ERANGE::Errno)
+        expected = described_class.send(:strerror, Errno::ERANGE::Errno)
 
-        expect { described_class.get_login(session: true) }
-          .to raise_error(Sys::Admin::Error, /getlogin_r function failed/)
+        expect { described_class.get_login(:session => true) }
+          .to raise_error(Sys::Admin::Error, /getlogin_r function failed: #{Regexp.escape(expected)}/)
       end
     end
 
@@ -72,6 +74,24 @@ RSpec.describe Sys::Admin, :unix do
 
       example 'get_user raises an Error if the user cannot be found' do
         expect{ described_class.get_user('foofoofoo') }.to raise_error(Sys::Admin::Error)
+      end
+
+      example 'get_user uses the getpwnam_r return code for error messages' do
+        FFI.errno = 0
+        allow(described_class).to receive(:getpwnam_r).and_return(Errno::ERANGE::Errno)
+        expected = described_class.send(:strerror, Errno::ERANGE::Errno)
+
+        expect { described_class.get_user(user) }
+          .to raise_error(Sys::Admin::Error, /getpwnam_r function failed: #{Regexp.escape(expected)}/)
+      end
+
+      example 'get_user uses the getpwuid_r return code for error messages' do
+        FFI.errno = 0
+        allow(described_class).to receive(:getpwuid_r).and_return(Errno::ERANGE::Errno)
+        expected = described_class.send(:strerror, Errno::ERANGE::Errno)
+
+        expect { described_class.get_user(user_id) }
+          .to raise_error(Sys::Admin::Error, /getpwuid_r function failed: #{Regexp.escape(expected)}/)
       end
     end
 
