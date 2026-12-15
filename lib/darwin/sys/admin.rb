@@ -13,12 +13,12 @@ module Sys
     BUF_MAX = 65536 # Max buf size for retry.
     private_constant :BUF_MAX
 
-    attach_function :getlogin_r, %i[pointer int], :int
+    attach_function :getlogin_r, %i[pointer size_t], :int
     attach_function :getpwnam_r, %i[string pointer pointer size_t pointer], :int
-    attach_function :getpwuid_r, %i[long pointer pointer size_t pointer], :int
+    attach_function :getpwuid_r, %i[uid_t pointer pointer size_t pointer], :int
     attach_function :getgrnam_r, %i[string pointer pointer size_t pointer], :int
-    attach_function :getgrgid_r, %i[long pointer pointer size_t pointer], :int
-    attach_function :getlastlogx, %i[long pointer], :pointer
+    attach_function :getgrgid_r, %i[gid_t pointer pointer size_t pointer], :int
+    attach_function :getlastlogx, %i[uid_t pointer], :pointer
 
     private_class_method :getlogin_r, :getpwnam_r, :getpwuid_r
     private_class_method :getgrnam_r, :getgrgid_r, :getlastlogx
@@ -28,14 +28,14 @@ module Sys
       layout(
         :pw_name, :string,
         :pw_passwd, :string,
-        :pw_uid, :uint,
-        :pw_gid, :uint,
-        :pw_change, :ulong,
+        :pw_uid, :uid_t,
+        :pw_gid, :gid_t,
+        :pw_change, :time_t,
         :pw_class, :string,
         :pw_gecos, :string,
         :pw_dir, :string,
         :pw_shell, :string,
-        :pw_expire, :ulong
+        :pw_expire, :time_t
       )
     end
 
@@ -46,18 +46,27 @@ module Sys
       layout(
         :gr_name, :string,
         :gr_passwd, :string,
-        :gr_gid, :uint,
+        :gr_gid, :gid_t,
         :gr_mem, :pointer
       )
     end
 
     private_constant :GroupStruct
 
-    # I'm blending the timeval struct in directly here
+    # struct timeval from /usr/include/sys/_types/_timeval.h
+    class Timeval < FFI::Struct
+      layout(
+        :tv_sec, :time_t,
+        :tv_usec, :int32 # __darwin_suseconds_t is int32_t on both x86_64 and arm64
+      )
+    end
+
+    private_constant :Timeval
+
+    # struct lastlogx from /usr/include/utmpx.h
     class LastlogxStruct < FFI::Struct
       layout(
-        :tv_sec, :long,
-        :tv_usec, :long,
+        :ll_tv, Timeval,
         :ll_line, [:char, 32],
         :ll_host, [:char, 256]
       )
@@ -98,7 +107,7 @@ module Sys
     #
     def self.get_user(uid, options = {})
       buf  = FFI::MemoryPointer.new(:char, 1024)
-      pbuf = FFI::MemoryPointer.new(PasswdStruct)
+      pbuf = FFI::MemoryPointer.new(:pointer)
       temp = PasswdStruct.new
 
       if uid.is_a?(String)
@@ -132,7 +141,7 @@ module Sys
     def self.get_group(gid)
       size = 1024
       buf  = FFI::MemoryPointer.new(:char, size)
-      pbuf = FFI::MemoryPointer.new(GroupStruct)
+      pbuf = FFI::MemoryPointer.new(:pointer)
       temp = GroupStruct.new
 
       begin
@@ -144,10 +153,7 @@ module Sys
           fun = 'getgrgid_r'
         end
 
-        if pbuf.null?
-          raise SystemCallError.new(fun, val) if val != 0
-          raise Error, "group '#{gid}' not found"
-        end
+        raise SystemCallError.new(fun, val) if val != 0
       rescue Errno::ERANGE
         size += 1024
         raise if size > BUF_MAX
@@ -246,7 +252,7 @@ module Sys
         log = get_lastlog_info(user.uid)
 
         if log
-          user.login_time = Time.at(log[:tv_sec])
+          user.login_time = Time.at(log[:ll_tv][:tv_sec], log[:ll_tv][:tv_usec])
           user.login_device = log[:ll_line].to_s
           user.login_host = log[:ll_host].to_s
         end

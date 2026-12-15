@@ -13,15 +13,15 @@ module Sys
     attach_function :strerror, [:int], :string
 
     attach_function :getlogin, [], :string
-    attach_function :getuid, [], :long
-    attach_function :geteuid, [], :long
+    attach_function :getuid, [], :uid_t
+    attach_function :geteuid, [], :uid_t
     attach_function :getpwnam, [:string], :pointer
-    attach_function :getpwuid, [:long], :pointer
+    attach_function :getpwuid, [:uid_t], :pointer
     attach_function :getpwent, [], :pointer
     attach_function :setpwent, [], :void
     attach_function :endpwent, [], :void
 
-    attach_function :getgrgid, [:long], :pointer
+    attach_function :getgrgid, [:gid_t], :pointer
     attach_function :getgrnam, [:string], :pointer
     attach_function :getgrent, [], :pointer
     attach_function :endgrent, [], :void
