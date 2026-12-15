@@ -7,7 +7,7 @@ require 'sys_admin_shared'
 
 RSpec.configure do |config|
   config.include_context(Sys::Admin)
-  config.filter_run_excluding(:darwin) if Gem::Platform.local.os != 'darwin'
+  config.filter_run_excluding(:darwin) unless RbConfig::CONFIG['host_os'].match?(/darwin|mach/i)
   config.filter_run_excluding(:linux) unless RbConfig::CONFIG['host_os'].match?(/linux/i)
   config.filter_run_excluding(:windows) unless Gem.win_platform?
 
