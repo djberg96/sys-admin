@@ -330,7 +330,11 @@ RSpec.describe Sys::Admin, :unix do
     end
 
     example 'does not monkey-patch FFI::Pointer' do
-      expect(FFI::Pointer.instance_methods(false)).not_to include(:read_array_of_string)
+      loc = if FFI::Pointer.method_defined?(:read_array_of_string)
+              FFI::Pointer.instance_method(:read_array_of_string).source_location
+            end
+
+      expect(loc&.first.to_s).not_to include('sys/admin')
     end
 
     example 'read_array_of_string returns an empty array for NULL or nil pointers' do
