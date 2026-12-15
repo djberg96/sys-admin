@@ -117,20 +117,47 @@ module Sys
 
       # An array of group names to which the user belongs, including the
       # user's primary group (and nested groups where supported by the OS).
-      def groups
+      #
+      # Options:
+      # * +system+ (default: true) - When false, excludes system groups whose
+      #   names begin with an underscore (e.g. +_appstore+, +_developer+).
+      # * +nested+ (default: true) - When false, excludes nested directory
+      #   groups and returns only the primary group and direct +gr_mem+ entries.
+      # * +supplemental+ (default: true) - When false, returns only the user's
+      #   primary group.
+      def groups(system: true, nested: true, supplemental: true)
         return [] if name.nil?
 
-        if gid && Sys::Admin.respond_to?(:getgrouplist, true)
-          return Sys::Admin.send(:groups_for_user, name, gid)
-        end
+        result =
+          if !supplemental
+            primary_group_list
+          elsif nested && gid && Sys::Admin.respond_to?(:getgrouplist, true)
+            Sys::Admin.send(:groups_for_user, name, gid)
+          else
+            direct_groups
+          end
 
+        system ? result : result.reject { |group_name| group_name.start_with?('_') }
+      end
+
+      private
+
+      def primary_group_list
+        return [] unless gid
+
+        [Sys::Admin.get_group(gid).name]
+      rescue Error
+        []
+      end
+
+      def direct_groups
         array = []
 
         Sys::Admin.groups.each do |grp|
           array << grp.name if grp.members.include?(name) || (gid && grp.gid == gid)
         end
 
-        array
+        array.uniq
       end
     end
 

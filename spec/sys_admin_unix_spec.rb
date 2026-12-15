@@ -322,6 +322,35 @@ RSpec.describe Sys::Admin, :unix do
       example 'user.groups returns an empty array when name is nil' do
         expect(Sys::Admin::User.new.groups).to eq([])
       end
+
+      example 'user.groups with system: false excludes underscore-prefixed groups' do
+        current_user = described_class.get_user(Process.euid)
+        allow(described_class).to receive(:groups_for_user).and_return(%w[staff _developer admin _appstore])
+
+        expect(current_user.groups(:system => false)).to eq(%w[staff admin])
+      end
+
+      example 'user.groups with nested: false returns only direct memberships and primary group' do
+        current_user = described_class.get_user(Process.euid)
+        g1 = instance_double(Sys::Admin::Group, :name => 'staff', :gid => current_user.gid, :members => [])
+        g2 = instance_double(Sys::Admin::Group, :name => '_dev', :gid => 999, :members => [current_user.name])
+        allow(described_class).to receive_messages(:groups => [g1, g1, g2], :getgrouplist => 0)
+
+        expect(current_user.groups(:nested => false)).to eq(%w[staff _dev])
+        expect(current_user.groups(:nested => false, :system => false)).to eq(%w[staff])
+        expect(described_class).not_to have_received(:getgrouplist)
+      end
+
+      example 'user.groups with supplemental: false returns only the primary group' do
+        current_user = described_class.get_user(Process.euid)
+        primary_group = described_class.get_group(current_user.gid).name
+        allow(described_class).to receive(:getgrouplist)
+        allow(described_class).to receive(:groups)
+
+        expect(current_user.groups(:supplemental => false)).to eq([primary_group])
+        expect(described_class).not_to have_received(:getgrouplist)
+        expect(described_class).not_to have_received(:groups)
+      end
     end
 
     describe 'Group instance methods' do
