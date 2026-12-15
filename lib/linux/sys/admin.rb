@@ -2,6 +2,7 @@
 
 require_relative '../../sys/admin/custom'
 require_relative '../../sys/admin/common'
+require 'rbconfig'
 
 # The Linux specific code.
 
@@ -15,16 +16,18 @@ module Sys
 
     # I'm making some aliases here to prevent potential conflicts
     attach_function :open_c, :open, %i[string int], :int
-    attach_function :pread_c, :pread, %i[int pointer size_t off_t], :size_t
+    attach_function :pread_c, :pread, %i[int pointer size_t off_t], :ssize_t
     attach_function :close_c, :close, [:int], :int
 
+    attach_function :getlogin_r, %i[pointer size_t], :int
     attach_function :getpwnam_r, %i[string pointer pointer size_t pointer], :int
-    attach_function :getpwuid_r, %i[long pointer pointer size_t pointer], :int
+    attach_function :getpwuid_r, %i[uid_t pointer pointer size_t pointer], :int
     attach_function :getpwent_r, %i[pointer pointer size_t pointer], :int
     attach_function :getgrent_r, %i[pointer pointer size_t pointer], :int
     attach_function :getgrnam_r, %i[string pointer pointer size_t pointer], :int
-    attach_function :getgrgid_r, %i[long pointer pointer size_t pointer], :int
+    attach_function :getgrgid_r, %i[gid_t pointer pointer size_t pointer], :int
 
+    private_class_method :getlogin_r, :getpwnam_r, :getpwuid_r, :getpwent_r
     private_class_method :getgrent_r, :getgrnam_r, :getgrgid_r
     private_class_method :open_c, :pread_c, :close_c
 
@@ -33,8 +36,8 @@ module Sys
       layout(
         :pw_name, :string,
         :pw_passwd, :string,
-        :pw_uid, :uint,
-        :pw_gid, :uint,
+        :pw_uid, :uid_t,
+        :pw_gid, :gid_t,
         :pw_gecos, :string,
         :pw_dir, :string,
         :pw_shell, :string
@@ -48,17 +51,19 @@ module Sys
       layout(
         :gr_name, :string,
         :gr_passwd, :string,
-        :gr_gid, :uint,
+        :gr_gid, :gid_t,
         :gr_mem, :pointer
       )
     end
 
     private_constant :GroupStruct
 
-    # I'm blending the timeval struct in directly here
+    # struct lastlog from /usr/include/lastlog.h (bits/utmp.h)
     class LastlogStruct < FFI::Struct
+      ll_time_type = RbConfig::CONFIG['host_cpu'] =~ /aarch64|arm64|riscv64|loongarch64/i ? :time_t : :int32
+
       layout(
-        :ll_time, :uint,
+        :ll_time, ll_time_type,
         :ll_line, [:char, 32],
         :ll_host, [:char, 256]
       )
@@ -72,19 +77,18 @@ module Sys
     # Raises an Error if the session login name cannot be retrieved.
     #
     def self.get_login(session: false)
-      buf = FFI::MemoryPointer.new(:char, 256)
-
       if session
+        buf = FFI::MemoryPointer.new(:char, 256)
         val = getlogin_r(buf, buf.size)
 
         if val != 0
-          raise Error, "getlogin_r function failed: #{strerror(FFI.errno)}"
+          raise Error, "getlogin_r function failed: #{strerror(val)}"
         end
-      else
-        return get_user(geteuid()).name
-      end
 
-      buf.read_string
+        buf.read_string
+      else
+        get_user(geteuid()).name
+      end
     end
 
     # Returns a User object for the given name or uid. Raises an error
@@ -97,16 +101,18 @@ module Sys
     #
     def self.get_user(uid)
       buf  = FFI::MemoryPointer.new(:char, 1024)
-      pbuf = FFI::MemoryPointer.new(PasswdStruct)
+      pbuf = FFI::MemoryPointer.new(:pointer)
       temp = PasswdStruct.new
 
       if uid.is_a?(String)
-        if getpwnam_r(uid, temp, buf, buf.size, pbuf) != 0
-          raise Error, "getpwnam_r function failed: #{strerror(FFI.errno)}"
+        err = getpwnam_r(uid, temp, buf, buf.size, pbuf)
+        if err != 0
+          raise Error, "getpwnam_r function failed: #{strerror(err)}"
         end
       else
-        if getpwuid_r(uid, temp, buf, buf.size, pbuf) != 0
-          raise Error, "getpwuid_r function failed: #{strerror(FFI.errno)}"
+        err = getpwuid_r(uid, temp, buf, buf.size, pbuf)
+        if err != 0
+          raise Error, "getpwuid_r function failed: #{strerror(err)}"
         end
       end
 
@@ -135,7 +141,7 @@ module Sys
     def self.get_group(gid)
       size = 1024
       buf  = FFI::MemoryPointer.new(:char, size)
-      pbuf = FFI::MemoryPointer.new(GroupStruct)
+      pbuf = FFI::MemoryPointer.new(:pointer)
       temp = GroupStruct.new
 
       begin
@@ -147,10 +153,7 @@ module Sys
           fun = 'getgrgid_r'
         end
 
-        if pbuf.null?
-          raise SystemCallError.new(fun, val) if val != 0
-          raise Error, "group '#{gid}' not found"
-        end
+        raise SystemCallError.new(fun, val) if val != 0
       rescue Errno::ERANGE # Large groups
         size += 1024
         raise if size > BUF_MAX
@@ -174,7 +177,7 @@ module Sys
       users = []
 
       buf  = FFI::MemoryPointer.new(:char, 1024)
-      pbuf = FFI::MemoryPointer.new(PasswdStruct)
+      pbuf = FFI::MemoryPointer.new(:pointer)
       temp = PasswdStruct.new
 
       begin
@@ -201,7 +204,7 @@ module Sys
       groups = []
 
       buf  = FFI::MemoryPointer.new(:char, 1024)
-      pbuf = FFI::MemoryPointer.new(GroupStruct)
+      pbuf = FFI::MemoryPointer.new(:pointer)
       temp = GroupStruct.new
 
       begin
