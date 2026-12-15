@@ -113,6 +113,13 @@ RSpec.describe Sys::Admin, :unix do
         expect(users).to all(be_a(Sys::Admin::User))
         expect(users.first.login_time).to be_nil
       end
+
+      example 'users with system: false excludes underscore-prefixed accounts' do
+        users = described_class.users(:system => false)
+        expect(users).to be_a(Array)
+        expect(users).to all(be_a(Sys::Admin::User))
+        expect(users.map(&:name)).not_to include(a_string_starting_with('_'))
+      end
     end
 
     describe 'get_group' do
@@ -185,7 +192,14 @@ RSpec.describe Sys::Admin, :unix do
         expect(groups).to all(be_a(Sys::Admin::Group))
       end
 
-      example 'groups method does not accept any arguments' do
+      example 'groups with system: false excludes underscore-prefixed groups' do
+        groups = described_class.groups(:system => false)
+        expect(groups).to be_a(Array)
+        expect(groups).to all(be_a(Sys::Admin::Group))
+        expect(groups.map(&:name)).not_to include(a_string_starting_with('_'))
+      end
+
+      example 'groups method does not accept positional arguments' do
         expect{ described_class.groups(group_id) }.to raise_error(ArgumentError)
       end
     end

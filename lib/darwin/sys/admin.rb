@@ -202,11 +202,14 @@ module Sys
     #
     #   Sys::Admin.users
     #   Sys::Admin.users(:lastlog => false) # Skip lastlog collection
+    #   Sys::Admin.users(:system => false)  # Exclude underscore-prefixed system accounts
     #
-    # Set the :lastlog option to false to skip collecting lastlog information.
+    # Set :lastlog to false to skip collecting lastlog information, and :system
+    # to false to exclude system accounts whose names begin with an underscore.
     #
     def self.users(options = {})
       users = []
+      include_system = options.fetch(:system, true)
       lastlog_map = options[:lastlog] == false ? nil : get_all_lastlog_info
 
       begin
@@ -214,6 +217,8 @@ module Sys
 
         until (ptr = getpwent()).null?
           pwd = PasswdStruct.new(ptr)
+          next if !include_system && pwd[:pw_name]&.start_with?('_')
+
           users << get_user_from_struct(pwd, options, lastlog_map)
         end
       ensure
@@ -223,9 +228,12 @@ module Sys
       users
     end
 
-    # Returns an array of Group objects for each user on the system.
+    # Returns an array of Group objects for each group on the system.
     #
-    def self.groups
+    # Pass "system: false" to exclude system groups whose names begin with an
+    # underscore.
+    #
+    def self.groups(system: true)
       groups = []
 
       begin
@@ -233,6 +241,8 @@ module Sys
 
         until (ptr = getgrent()).null?
           grp = GroupStruct.new(ptr)
+          next if !system && grp[:gr_name]&.start_with?('_')
+
           groups << get_group_from_struct(grp)
         end
       ensure
