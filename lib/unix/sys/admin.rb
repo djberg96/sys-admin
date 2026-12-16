@@ -100,7 +100,10 @@ module Sys
 
     # Returns an array of User objects for each user on the system.
     #
-    def self.users
+    # Pass "system: false" to exclude system accounts whose names begin with an
+    # underscore.
+    #
+    def self.users(system: true)
       users = []
 
       begin
@@ -108,6 +111,8 @@ module Sys
 
         until (ptr = getpwent()).null?
           pwd = PasswdStruct.new(ptr)
+          next if !system && pwd[:pw_name]&.start_with?('_')
+
           users << get_user_from_struct(pwd)
         end
       ensure
@@ -117,9 +122,12 @@ module Sys
       users
     end
 
-    # Returns an array of Group objects for each user on the system.
+    # Returns an array of Group objects for each group on the system.
     #
-    def self.groups
+    # Pass "system: false" to exclude system groups whose names begin with an
+    # underscore.
+    #
+    def self.groups(system: true)
       groups = []
 
       begin
@@ -127,6 +135,8 @@ module Sys
 
         until (ptr = getgrent()).null?
           grp = GroupStruct.new(ptr)
+          next if !system && grp[:gr_name]&.start_with?('_')
+
           groups << get_group_from_struct(grp)
         end
       ensure

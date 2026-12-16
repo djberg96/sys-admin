@@ -113,6 +113,13 @@ RSpec.describe Sys::Admin, :unix do
         expect(users).to all(be_a(Sys::Admin::User))
         expect(users.first.login_time).to be_nil
       end
+
+      example 'users with system: false excludes underscore-prefixed accounts' do
+        users = described_class.users(:system => false)
+        expect(users).to be_a(Array)
+        expect(users).to all(be_a(Sys::Admin::User))
+        expect(users.map(&:name)).not_to include(a_string_starting_with('_'))
+      end
     end
 
     describe 'get_group' do
@@ -185,7 +192,14 @@ RSpec.describe Sys::Admin, :unix do
         expect(groups).to all(be_a(Sys::Admin::Group))
       end
 
-      example 'groups method does not accept any arguments' do
+      example 'groups with system: false excludes underscore-prefixed groups' do
+        groups = described_class.groups(:system => false)
+        expect(groups).to be_a(Array)
+        expect(groups).to all(be_a(Sys::Admin::Group))
+        expect(groups.map(&:name)).not_to include(a_string_starting_with('_'))
+      end
+
+      example 'groups method does not accept positional arguments' do
         expect{ described_class.groups(group_id) }.to raise_error(ArgumentError)
       end
     end
@@ -294,6 +308,63 @@ RSpec.describe Sys::Admin, :unix do
         expect(user).to respond_to(:groups)
         expect(user.groups).to be_a(Array)
       end
+
+      example 'user.groups includes the primary group without scanning all groups' do
+        current_user = described_class.get_user(Process.euid)
+        primary_group = described_class.get_group(current_user.gid).name
+        allow(described_class).to receive(:groups)
+
+        expect(current_user.groups).to include(primary_group)
+        expect(described_class).not_to have_received(:groups)
+      end
+
+      example 'user.groups retries with a larger buffer when getgrouplist returns -1' do
+        calls = 0
+        allow(described_class).to receive(:getgrouplist) do |_name, _gid, buf, ngroups|
+          calls += 1
+          next -1 if calls == 1
+
+          buf.write_array_of_uint32([group_id, group_id, 999_999_999])
+          ngroups.write_int(3)
+          0
+        end
+
+        expect(described_class.get_user(user).groups).to eq([described_class.get_group(group_id).name])
+        expect(calls).to eq(2)
+      end
+
+      example 'user.groups returns an empty array when name is nil' do
+        expect(Sys::Admin::User.new.groups).to eq([])
+      end
+
+      example 'user.groups with system: false excludes underscore-prefixed groups' do
+        current_user = described_class.get_user(Process.euid)
+        allow(described_class).to receive(:groups_for_user).and_return(%w[staff _developer admin _appstore])
+
+        expect(current_user.groups(:system => false)).to eq(%w[staff admin])
+      end
+
+      example 'user.groups with nested: false returns only direct memberships and primary group' do
+        current_user = described_class.get_user(Process.euid)
+        g1 = instance_double(Sys::Admin::Group, :name => 'staff', :gid => current_user.gid, :members => [])
+        g2 = instance_double(Sys::Admin::Group, :name => '_dev', :gid => 999, :members => [current_user.name])
+        allow(described_class).to receive_messages(:groups => [g1, g1, g2], :getgrouplist => 0)
+
+        expect(current_user.groups(:nested => false)).to eq(%w[staff _dev])
+        expect(current_user.groups(:nested => false, :system => false)).to eq(%w[staff])
+        expect(described_class).not_to have_received(:getgrouplist)
+      end
+
+      example 'user.groups with supplemental: false returns only the primary group' do
+        current_user = described_class.get_user(Process.euid)
+        primary_group = described_class.get_group(current_user.gid).name
+        allow(described_class).to receive(:getgrouplist)
+        allow(described_class).to receive(:groups)
+
+        expect(current_user.groups(:supplemental => false)).to eq([primary_group])
+        expect(described_class).not_to have_received(:getgrouplist)
+        expect(described_class).not_to have_received(:groups)
+      end
     end
 
     describe 'Group instance methods' do
@@ -326,7 +397,9 @@ RSpec.describe Sys::Admin, :unix do
   context 'ffi functions' do
     example 'ffi functions are private' do
       methods = described_class.methods(false).map(&:to_s)
-      expect(methods).not_to include('getlogin', 'getlogin_r', 'strerror', 'read_array_of_string')
+      expect(methods).not_to include(
+        'getlogin', 'getlogin_r', 'strerror', 'read_array_of_string', 'getgrouplist', 'groups_for_user'
+      )
     end
 
     example 'does not monkey-patch FFI::Pointer' do
