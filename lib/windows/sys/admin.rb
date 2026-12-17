@@ -3,7 +3,6 @@
 require 'ffi'
 require 'win32ole'
 require 'win32/security'
-require 'win32/registry'
 require 'socket'
 
 # The Sys module serves as a namespace only.
@@ -29,23 +28,16 @@ module Sys
     SidTypeComputer       = 9
     # rubocop:enable Naming/ConstantName
 
-    HKEY = 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\'
-    private_constant :HKEY
-
-    # Retrieves the user's home directory. For local accounts query the
-    # registry. For domain accounts use ADSI and use the HomeDirectory.
-    #
-    def self.get_home_dir(adsi, sid, local)
-      return adsi.get('HomeDirectory') unless local
-
-      Win32::Registry::HKEY_LOCAL_MACHINE.open(HKEY + sid) do |reg|
-        reg['ProfileImagePath']
-      end
-    rescue Win32::Registry::Error
-      nil # Not every local user has a profile.
+    # Profile paths belong to the queried host and are keyed by the account SID.
+    def self.profile_paths(wmi, sid = nil)
+      query = 'select SID, LocalPath from Win32_UserProfile'
+      query += " where SID = '#{sid}'" if sid
+      paths = {}
+      wmi.execquery(query).each { |profile| paths[profile.sid] = profile.localpath }
+      paths
     end
 
-    private_class_method :get_home_dir
+    private_class_method :profile_paths
 
     # A private method that lower cases all keys, and converts them
     # all to symbols.
@@ -74,6 +66,35 @@ module Sys
     end
 
     private_class_method :adsi_account
+
+    def self.user_from_wmi(user, host, uid)
+      adsi = adsi_account(user, host, 'user')
+
+      User.new do |u|
+        u.account_type        = user.accounttype
+        u.caption             = user.caption
+        u.description         = user.description
+        u.disabled            = user.disabled
+        u.domain              = user.domain
+        u.full_name           = user.fullname
+        u.install_date        = user.installdate
+        u.local               = user.localaccount
+        u.lockout             = user.lockout
+        u.name                = user.name
+        u.password_changeable = user.passwordchangeable
+        u.password_expires    = user.passwordexpires
+        u.password_required   = user.passwordrequired
+        u.sid                 = user.sid
+        u.sid_type            = user.sidtype
+        u.status              = user.status
+        u.uid                 = uid
+        u.gid                 = adsi.PrimaryGroupId
+        u.groups              = adsi.groups.to_enum.map(&:name)
+        u.dir                 = u.local? ? yield(u.sid) : adsi.get('HomeDirectory')
+      end
+    end
+
+    private_class_method :user_from_wmi
 
     # Used by the get_login method
     ffi_convention :stdcall
@@ -418,41 +439,14 @@ module Sys
         end
       end
 
-      # rubocop:disable Metrics/BlockLength
       wmi.execquery(query).each do |user|
         uid = user.sid.split('-').last.to_i
 
         # Because our 'like' query isn't fulproof, let's parse the SID again to make sure
         next if usr.is_a?(Numeric) && usr != uid
 
-        adsi = adsi_account(user, host, 'user')
-
-        user_object = User.new do |u|
-          u.account_type        = user.accounttype
-          u.caption             = user.caption
-          u.description         = user.description
-          u.disabled            = user.disabled
-          u.domain              = user.domain
-          u.full_name           = user.fullname
-          u.install_date        = user.installdate
-          u.local               = user.localaccount
-          u.lockout             = user.lockout
-          u.name                = user.name
-          u.password_changeable = user.passwordchangeable
-          u.password_expires    = user.passwordexpires
-          u.password_required   = user.passwordrequired
-          u.sid                 = user.sid
-          u.sid_type            = user.sidtype
-          u.status              = user.status
-          u.uid                 = uid
-          u.gid                 = adsi.PrimaryGroupId
-          u.groups              = adsi.groups.to_enum.map(&:name)
-          u.dir                 = get_home_dir(adsi, u.sid, options[:localaccount])
-        end
-
-        return user_object
+        return user_from_wmi(user, host, uid) { |sid| profile_paths(wmi, sid)[sid] }
       end
-      # rubocop:enable Metrics/BlockLength
 
       # If we're here, it means it wasn't found.
       raise Error, "no user found for '#{usr}'"
@@ -504,35 +498,14 @@ module Sys
       end
 
       array = []
+      profiles = nil
 
       wmi.execquery(query).each do |user|
         uid = user.sid.split('-').last.to_i
-        adsi = adsi_account(user, host, 'user')
-
-        usr = User.new do |u|
-          u.account_type        = user.accounttype
-          u.caption             = user.caption
-          u.description         = user.description
-          u.disabled            = user.disabled
-          u.domain              = user.domain
-          u.full_name           = user.fullname
-          u.install_date        = user.installdate
-          u.local               = user.localaccount
-          u.lockout             = user.lockout
-          u.name                = user.name
-          u.password_changeable = user.passwordchangeable
-          u.password_expires    = user.passwordexpires
-          u.password_required   = user.passwordrequired
-          u.sid                 = user.sid
-          u.sid_type            = user.sidtype
-          u.status              = user.status
-          u.groups              = adsi.groups.to_enum.map(&:name)
-          u.uid                 = uid
-          u.gid                 = adsi.PrimaryGroupId
-          u.dir                 = get_home_dir(adsi, u.sid, options[:localaccount])
+        array << user_from_wmi(user, host, uid) do |sid|
+          profiles ||= profile_paths(wmi)
+          profiles[sid]
         end
-
-        array.push(usr)
       end
 
       array

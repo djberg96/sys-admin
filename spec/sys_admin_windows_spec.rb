@@ -83,7 +83,7 @@ RSpec.describe Sys::Admin, :windows do
     end
   end
 
-  describe 'membership lookups for same-named accounts' do
+  describe 'lookups for same-named accounts' do
     let(:host) { 'LAPTOP' }
     let(:wmi) { Object.new }
     let(:row_class) do
@@ -104,34 +104,54 @@ RSpec.describe Sys::Admin, :windows do
                                           .and_return(wmi)
     end
 
-    context 'when looking up user groups' do
+    context 'when looking up users' do
       let(:local_user) { row_class.new('dberger', host, true, 'S-1-5-21-1-2-3-1001') }
       let(:domain_user) { row_class.new('dberger', 'CORP', false, 'S-1-5-21-4-5-6-1001') }
 
-      def adsi_user(gid, group_name)
+      def adsi_user(gid, group_name, home_dir)
         user = Object.new
         group = Sys::Admin::Group.new { |g| g.name = group_name }
         allow(user).to receive_messages(:PrimaryGroupId => gid, :groups => [group])
-        allow(user).to receive(:get).with('HomeDirectory').and_return('')
+        allow(user).to receive(:get).with('HomeDirectory').and_return(home_dir)
         user
       end
 
       before do
-        stub_adsi_accounts('user', 'dberger', adsi_user(513, 'Local Users'), adsi_user(514, 'Staff'))
+        stub_adsi_accounts('user', 'dberger', adsi_user(513, 'Local Users', ''), adsi_user(514, 'Staff', 'H:\\Staff'))
       end
 
       it 'gets memberships from the domain of the matched user' do
-        allow(wmi).to receive(:execquery).and_return([domain_user])
+        allow(wmi).to receive(:execquery).with(/from win32_useraccount/i).and_return([domain_user])
         user = described_class.get_user('dberger', :host => host, :localaccount => false)
         expect([user.sid, user.gid, user.groups]).to eq([domain_user.sid, 514, ['Staff']])
+        expect(user.dir).to eq('H:\\Staff')
+      end
+
+      it 'uses the same profile on the queried host with or without the local account filter' do
+        profile = Struct.new(:sid, :localpath).new(local_user.sid, 'D:\\Profiles\\dberger')
+        allow(wmi).to receive(:execquery).with(/from win32_useraccount/i).and_return([local_user])
+        allow(wmi).to receive(:execquery).with(/from win32_userprofile where sid = '#{local_user.sid}'/i)
+                                         .and_return([profile])
+        unfiltered = described_class.get_user('dberger', :host => host)
+        filtered = described_class.get_user('dberger', :host => host, :localaccount => true)
+        expect([unfiltered.dir, filtered.dir]).to eq([profile.localpath, profile.localpath])
+      end
+
+      it 'returns nil when the matched local user has no profile on the queried host' do
+        allow(wmi).to receive(:execquery).with(/from win32_useraccount/i).and_return([local_user])
+        allow(wmi).to receive(:execquery).with(/from win32_userprofile/i).and_return([])
+        expect(described_class.get_user('dberger', :host => host).dir).to be_nil
       end
 
       it 'resolves each enumerated user independently' do
-        allow(wmi).to receive(:execquery).and_return([local_user, domain_user])
+        profile = Struct.new(:sid, :localpath).new(local_user.sid, 'D:\\Profiles\\dberger')
+        allow(wmi).to receive(:execquery).with(/from win32_useraccount/i).and_return([local_user, domain_user])
+        allow(wmi).to receive(:execquery).with(/from win32_userprofile\z/i).and_return([profile])
         users = described_class.users(:host => host)
         expect(users.map { |u| [u.sid, u.gid, u.groups] }).to eq(
           [[local_user.sid, 513, ['Local Users']], [domain_user.sid, 514, ['Staff']]]
         )
+        expect(users.map(&:dir)).to eq([profile.localpath, 'H:\\Staff'])
       end
     end
 
