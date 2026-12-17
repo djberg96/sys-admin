@@ -18,7 +18,7 @@ module Sys
     private_constant :USERPROCESS
     private_constant :UTXDB_LASTLOGIN
 
-    attach_function :getlogin_r, %i[pointer int], :int
+    attach_function :getlogin_r, %i[pointer size_t], :int
     attach_function :getpwnam_r, %i[string pointer pointer size_t pointer], :int
     attach_function :getpwuid_r, %i[uid_t pointer pointer size_t pointer], :int
     attach_function :getgrnam_r, %i[string pointer pointer size_t pointer], :int
@@ -31,7 +31,7 @@ module Sys
     private_class_method :getutxent, :setutxdb, :endutxent
 
     class Timeval < FFI::Struct
-      layout(:tv_sec, :long, :tv_usec, :long)
+      layout(:tv_sec, :time_t, :tv_usec, :long)
     end
 
     class UtmpxStruct < FFI::Struct
@@ -79,7 +79,7 @@ module Sys
       layout(
         :gr_name, :string,
         :gr_passwd, :string,
-        :gr_gid, :uint,
+        :gr_gid, :gid_t,
         :gr_mem, :pointer
       )
     end
@@ -154,7 +154,7 @@ module Sys
     def self.get_group(gid)
       size = 1024
       buf  = FFI::MemoryPointer.new(:char, size)
-      pbuf = FFI::MemoryPointer.new(GroupStruct)
+      pbuf = FFI::MemoryPointer.new(:pointer)
       temp = GroupStruct.new
 
       begin
