@@ -3,13 +3,12 @@
 ###############################################################################
 # sys_admin_windows_spec.rb
 #
-# Test suite for the MS Windows version of sys-admin. Note that some of the
-# are ordered. That way I can add test users before configuring or deleting
-# them. These tests require admin privileges, otherwise they are skipped.
+# The examples that create local accounts require administrator privileges.
 #
 # It is assumed that these specs will be run via the 'rake spec' task.
 ###############################################################################
 require 'spec_helper'
+require 'securerandom'
 
 RSpec.describe Sys::Admin, :windows do
   let(:host) { Socket.gethostname }
@@ -23,72 +22,63 @@ RSpec.describe Sys::Admin, :windows do
     @group_id   = 546        # best guess, may fail
   end
 
-  describe 'add, configure and delete user', :requires_elevated, :order => :defined do
-    before(:all) do
-      @local_user = 'foo'
+  describe 'local account management', :requires_elevated do
+    let(:local_user) { "sysadm_u#{SecureRandom.hex(6)}" }
+    let(:local_group) { "sysadm_g#{SecureRandom.hex(6)}" }
+
+    def fixture_password
+      "Aa1!#{SecureRandom.hex(12)}"
     end
 
-    example 'add user' do
-      expect(described_class).to respond_to(:add_user)
-      expect{ described_class.add_user(:name => @local_user, :password => 'a1b2c3D4') }.not_to raise_error
-      expect{ described_class.get_user(@local_user) }.not_to raise_error
+    def with_local_user
+      described_class.add_user(:name => local_user, :password => fixture_password)
+      begin
+        yield
+      ensure
+        described_class.delete_user(local_user)
+      end
     end
 
-    example 'configure user' do
-      expect(described_class).to respond_to(:configure_user)
-      expect do
-        described_class.configure_user(
-          :name        => @local_user,
-          :description => 'delete me',
-          :fullname    => 'fubar',
-          :password    => 'd1c2b3A4'
-        )
-      end.not_to raise_error
-      expect(described_class.get_user(@local_user).description).to eq('delete me')
+    def with_local_group
+      described_class.add_group(:name => local_group)
+      begin
+        yield
+      ensure
+        described_class.delete_group(local_group)
+      end
     end
 
-    example 'delete user' do
-      expect(described_class).to respond_to(:delete_user)
-      expect{ described_class.delete_user(@local_user) }.not_to raise_error
-      expect{ described_class.get_user(@local_user) }.to raise_error(Sys::Admin::Error)
-    end
-  end
-
-  describe 'add, configure and delete group', :requires_elevated, :order => :defined do
-    before(:all) do
-      @local_user = 'foo'
-      @local_group = 'bar'
-      described_class.add_user(:name => @local_user) if Win32::Security.elevated_security?
+    example 'creates, configures and deletes a local user' do
+      with_local_user do
+        described_class.configure_user(:name => local_user, :description => 'spec user',
+                                       :fullname => 'Spec User', :password => fixture_password)
+        user = described_class.get_user(local_user, :localaccount => true)
+        expect(user.description).to eq('spec user')
+        expect(user.full_name).to eq('Spec User')
+      end
+      expect{ described_class.get_user(local_user, :localaccount => true) }
+        .to raise_error(Sys::Admin::Error, /no user found/)
     end
 
-    after(:all) do
-      described_class.delete_user(@local_user) if Win32::Security.elevated_security?
+    example 'creates, configures and deletes a local group' do
+      with_local_group do
+        described_class.configure_group(:name => local_group, :description => 'spec group')
+        group = described_class.get_group(local_group, :localaccount => true)
+        expect(group.description).to eq('spec group')
+      end
+      expect{ described_class.get_group(local_group, :localaccount => true) }
+        .to raise_error(Sys::Admin::Error, /no group found/)
     end
 
-    example 'add group' do
-      expect(described_class).to respond_to(:add_group)
-      expect{ described_class.add_group(:name => @local_group) }.not_to raise_error
-    end
-
-    example 'configure group' do
-      expect(described_class).to respond_to(:configure_group)
-      expect{ described_class.configure_group(:name => @local_group, :description => 'delete me') }.not_to raise_error
-    end
-
-    example 'add group member' do
-      expect(described_class).to respond_to(:add_group_member)
-      expect{ described_class.add_group_member(@local_user, @local_group) }.not_to raise_error
-      expect(described_class.get_group(@local_group, :localaccount => true).members).to include(@local_user)
-    end
-
-    example 'remove group member' do
-      expect(described_class).to respond_to(:remove_group_member)
-      expect{ described_class.remove_group_member(@local_user, @local_group) }.not_to raise_error
-    end
-
-    example 'delete group' do
-      expect(described_class).to respond_to(:delete_group)
-      expect{ described_class.delete_group(@local_group) }.not_to raise_error
+    example 'adds and removes a local group member' do
+      with_local_user do
+        with_local_group do
+          described_class.add_group_member(local_user, local_group)
+          expect(described_class.get_group(local_group, :localaccount => true).members).to include(local_user)
+          described_class.remove_group_member(local_user, local_group)
+          expect(described_class.get_group(local_group, :localaccount => true).members).not_to include(local_user)
+        end
+      end
     end
   end
 
@@ -203,17 +193,17 @@ RSpec.describe Sys::Admin, :windows do
     end
 
     describe 'ADSI options handling' do
-      example 'add_group forwards name and domain when extra options are given' do
+      example 'add_group sets the description on the group in the requested domain' do
         group_ole = Object.new
         container = Object.new
-        allow(group_ole).to receive(:setinfo)
-        allow(container).to receive(:create).and_return(group_ole)
+        allow(group_ole).to receive_messages(:put => nil, :setinfo => nil)
+        allow(container).to receive(:create).with('group', 'Dudes').and_return(group_ole)
         allow(WIN32OLE).to receive(:connect).with('WinNT://TESTDOM').and_return(container)
-        allow(described_class).to receive(:configure_group)
+        allow(WIN32OLE).to receive(:connect).with('WinNT://TESTDOM/Dudes,group').and_return(group_ole)
 
         described_class.add_group(:name => 'Dudes', :domain => 'TESTDOM', :description => 'Boys')
-        expect(described_class).to have_received(:configure_group)
-          .with(:name => 'Dudes', :domain => 'TESTDOM', :description => 'Boys')
+        expect(container).to have_received(:create).with('group', 'Dudes')
+        expect(group_ole).to have_received(:put).with('description', 'Boys')
       end
 
       example 'add_user does not pass domain to ADSI put' do
