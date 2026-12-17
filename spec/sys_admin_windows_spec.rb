@@ -104,7 +104,23 @@ RSpec.describe Sys::Admin, :windows do
         expect(described_class.get_login.size).to be > 0
       end
 
-      example 'get_login does not accept any arguments' do
+      example 'get_login decodes UTF-16LE Unicode usernames and passes character count' do
+        allow(described_class).to receive(:GetUserNameW) do |buf, nsize|
+          expect(nsize.read_ulong).to eq(257)
+          utf16 = "Jos\u00E9\0".encode('UTF-16LE').b
+          buf.write_bytes(utf16)
+          nsize.write_ulong(utf16.bytesize / 2)
+          true
+        end
+
+        expect(described_class.get_login).to eq("Jos\u00E9")
+      end
+
+      example 'get_login accepts optional session keyword argument' do
+        expect{ described_class.get_login(:session => true) }.not_to raise_error
+      end
+
+      example 'get_login does not accept positional arguments' do
         expect{ described_class.get_login('foo') }.to raise_error(ArgumentError)
       end
     end
@@ -152,6 +168,12 @@ RSpec.describe Sys::Admin, :windows do
         expect(users).to be_a(Array)
         expect(users).to all(be_a(Sys::Admin::User))
       end
+
+      example 'users sets groups as an array of strings and populates gid' do
+        users = described_class.users(:localaccount => true)
+        expect(users.first.groups).to all(be_a(String))
+        expect(users.first.gid).to be_a(Integer)
+      end
     end
 
     describe 'get_group' do
@@ -177,6 +199,43 @@ RSpec.describe Sys::Admin, :windows do
 
       example 'get_group method requires an argument' do
         expect{ described_class.get_group }.to raise_error(ArgumentError)
+      end
+    end
+
+    describe 'ADSI options handling' do
+      example 'add_group forwards name and domain when extra options are given' do
+        group_ole = Object.new
+        container = Object.new
+        allow(group_ole).to receive(:setinfo)
+        allow(container).to receive(:create).and_return(group_ole)
+        allow(WIN32OLE).to receive(:connect).with('WinNT://TESTDOM').and_return(container)
+        allow(described_class).to receive(:configure_group)
+
+        described_class.add_group(:name => 'Dudes', :domain => 'TESTDOM', :description => 'Boys')
+        expect(described_class).to have_received(:configure_group)
+          .with(:name => 'Dudes', :domain => 'TESTDOM', :description => 'Boys')
+      end
+
+      example 'add_user does not pass domain to ADSI put' do
+        user_ole = Object.new
+        container = Object.new
+        allow(user_ole).to receive_messages(:put => nil, :setinfo => nil)
+        allow(container).to receive(:create).and_return(user_ole)
+        allow(WIN32OLE).to receive(:connect).with('WinNT://TESTDOM').and_return(container)
+
+        described_class.add_user(:name => 'alice', :domain => 'TESTDOM', :fullname => 'Alice')
+        expect(user_ole).to have_received(:put).with('fullname', 'Alice')
+        expect(user_ole).not_to have_received(:put).with('domain', anything)
+      end
+
+      example 'configure_group does not pass domain to ADSI put' do
+        group_ole = Object.new
+        allow(group_ole).to receive_messages(:put => nil, :setinfo => nil)
+        allow(WIN32OLE).to receive(:connect).with('WinNT://TESTDOM/Dudes,group').and_return(group_ole)
+
+        described_class.configure_group(:name => 'Dudes', :domain => 'TESTDOM', :description => 'Boys')
+        expect(group_ole).to have_received(:put).with('description', 'Boys')
+        expect(group_ole).not_to have_received(:put).with('domain', anything)
       end
     end
 
@@ -309,7 +368,7 @@ RSpec.describe Sys::Admin, :windows do
 
     example 'name accessor for Group class' do
       expect(@group).to respond_to(:name)
-      expect(@group).to respond_to(:name)
+      expect(@group).to respond_to(:name=)
     end
 
     example 'gid accessor for Group class' do

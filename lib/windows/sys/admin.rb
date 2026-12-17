@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require 'ffi'
 require 'win32ole'
 require 'win32/security'
@@ -27,7 +29,7 @@ module Sys
     SidTypeComputer       = 9
     # rubocop:enable Naming/ConstantName
 
-    HKEY = 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\'.freeze
+    HKEY = 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\'
     private_constant :HKEY
 
     # Retrieves the user's home directory. For local accounts query the
@@ -99,6 +101,7 @@ module Sys
     private_class_method :get_members
 
     # Used by the get_login method
+    ffi_convention :stdcall
     ffi_lib :advapi32
     attach_function :GetUserNameW, %i[pointer pointer], :bool
     private_class_method :GetUserNameW
@@ -137,7 +140,7 @@ module Sys
       options = munge_options(options)
 
       name   = options.delete(:name) or raise ArgumentError, 'No user given'
-      domain = options[:domain]
+      domain = options.delete(:domain)
 
       if domain.nil?
         domain  = Socket.gethostname
@@ -198,7 +201,7 @@ module Sys
       options = munge_options(options)
 
       name   = options.delete(:name) or raise ArgumentError, 'No name given'
-      domain = options[:domain] || Socket.gethostname
+      domain = options.delete(:domain) || Socket.gethostname
 
       begin
         adsi = WIN32OLE.connect("WinNT://#{domain}/#{name},user")
@@ -258,21 +261,25 @@ module Sys
     def self.add_group(options = {})
       options = munge_options(options)
 
-      group  = options.delete(:name) or raise ArgumentError, 'No name given'
-      domain = options[:domain]
+      name   = options.delete(:name) or raise ArgumentError, 'No name given'
+      domain = options.delete(:domain)
 
       if domain.nil?
-        domain  = Socket.gethostname
-        moniker = "WinNT://#{domain},Computer"
+        moniker = "WinNT://#{Socket.gethostname},Computer"
       else
         moniker = "WinNT://#{domain}"
       end
 
       begin
         adsi = WIN32OLE.connect(moniker)
-        group = adsi.create('group', group)
+        group = adsi.create('group', name)
         group.setinfo
-        configure_group(options) unless options.empty?
+
+        unless options.empty?
+          config_opts = options.merge(:name => name)
+          config_opts[:domain] = domain if domain
+          configure_group(config_opts)
+        end
       rescue WIN32OLERuntimeError => err
         raise Error, err
       end
@@ -322,7 +329,7 @@ module Sys
       options = munge_options(options)
 
       group  = options.delete(:name) or raise ArgumentError, 'No name given'
-      domain = options[:domain] || Socket.gethostname
+      domain = options.delete(:domain) || Socket.gethostname
 
       begin
         adsi = WIN32OLE.connect("WinNT://#{domain}/#{group},group")
@@ -354,16 +361,20 @@ module Sys
 
     # Returns the user name (only) of the current login.
     #
-    def self.get_login
-      buffer = FFI::MemoryPointer.new(:char, 256)
+    def self.get_login(session: false) # rubocop:disable Lint/UnusedMethodArgument
+      max_chars = 257 # UNLEN (256) + NUL terminator
+      buffer = FFI::MemoryPointer.new(:uint16, max_chars)
       nsize  = FFI::MemoryPointer.new(:ulong)
-      nsize.write_ulong(buffer.size)
+      nsize.write_ulong(max_chars)
 
       unless GetUserNameW(buffer, nsize)
         raise Error, 'GetUserName() call failed in get_login'
       end
 
-      buffer.read_string(nsize.read_ulong * 2).tr(0.chr, '')
+      char_count = nsize.read_ulong
+      return '' if char_count <= 1
+
+      buffer.read_bytes((char_count - 1) * 2).force_encoding('UTF-16LE').encode('UTF-8')
     end
 
     # Returns a User object based on either +name+ or +uid+.
@@ -529,6 +540,7 @@ module Sys
 
       wmi.execquery(query).each do |user|
         uid = user.sid.split('-').last.to_i
+        groups, primary_group = *get_groups(domain, user.name)
 
         usr = User.new do |u|
           u.account_type        = user.accounttype
@@ -547,9 +559,10 @@ module Sys
           u.sid                 = user.sid
           u.sid_type            = user.sidtype
           u.status              = user.status
-          u.groups              = get_groups(domain, user.name)
+          u.groups              = groups
           u.uid                 = uid
-          u.dir                 = get_home_dir(user.name, options[:localaccount], host)
+          u.gid                 = primary_group
+          u.dir                 = get_home_dir(user.name, options[:localaccount], domain)
         end
 
         array.push(usr)
@@ -654,7 +667,7 @@ module Sys
       raise Error, "no group found for '#{grp}'"
     end
 
-    # Returns an array of Group objects for each user on the system.
+    # Returns an array of Group objects for each group on the system.
     #
     # You may specify a host option from which information is retrieved.
     # The default is the local host.
@@ -913,7 +926,7 @@ module Sys
         @password_changeable
       end
 
-      # Returns whether or not the password for the account is changeable.
+      # Returns whether or not the password for the account expires.
       #
       def password_expires?
         @password_expires
