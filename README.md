@@ -30,9 +30,11 @@ p Admin.get_group("adm", :localaccount => true)
 ```
 
 ## Admin
-  `Admin.get_login`
+`Admin.get_login(session: false)`
 
-Returns the user name (only) of the current login.
+Returns the user name (only) of the current login. On Unix platforms, returns
+the effective user name by default; pass `session: true` to retrieve the
+session login name via `getlogin_r` instead.
 
 ```
 Admin.get_user(name, options = {})
@@ -48,7 +50,7 @@ Admin.get_group(name, options = {})
 Admin.get_group(gid, options = {})
 ```
 
-Returns a Group object based on `name` or `uid`. The `options` hash is
+Returns a Group object based on `name` or `gid`. The `options` hash is
 for MS Windows only, and allows you to restrict the search based on the
 options you provide, e.g. 'domain' or 'localaccount'.
 
@@ -56,16 +58,18 @@ options you provide, e.g. 'domain' or 'localaccount'.
 
 Returns an Array of Group objects.
 
-The `options` hash is for MS Windows only, and allows you to restrict the
-search based on the options you provide, e.g. 'domain' or 'localaccount'.
+On MS Windows, the `options` hash allows you to restrict the search (e.g.
+`'domain'` or `'localaccount'`). On Unix platforms, pass `system: false` to
+exclude underscore-prefixed system groups.
 
 `Admin.users(options = {})`
 
 Returns an Array of User objects.
-   
+
 On MS Windows, the `options` hash allows you to restrict the search (e.g.
-`'domain'` or `'localaccount'`). On macOS, pass `:lastlog => false` to skip
-lastlog collection.
+`'domain'` or `'localaccount'`). On Unix platforms, pass `system: false` to
+exclude underscore-prefixed system accounts. On macOS, pass `:lastlog => false`
+to skip lastlog collection.
    
 ## User class
 User objects compare and sort by name, using Ruby's case-sensitive string
@@ -96,7 +100,7 @@ The User class has the following attributes on MS Windows systems:
      
 ### User (Unix)
 The User class has the following attributes on Unix systems:
-	
+
   * name
   * passwd
   * uid
@@ -106,10 +110,22 @@ The User class has the following attributes on Unix systems:
   * gecos
   * quota
   * age
-  * class
+  * access_class
   * comment
   * change
   * expire
+  * login_time
+  * login_device
+  * login_host
+
+It also provides `User#groups(system: true, nested: true, supplemental: true)`,
+which returns an Array of group names the user belongs to (including the
+primary group and nested directory groups where supported):
+
+  * `system: false` - excludes underscore-prefixed system groups.
+  * `nested: false` - excludes nested directory groups, returning only the
+    primary group and direct group-member entries.
+  * `supplemental: false` - returns only the user's primary group.
 
 ## Group Classes
 Group objects compare and sort by name in the same way. Groups compare only
