@@ -35,26 +35,14 @@ module Sys
     # Retrieves the user's home directory. For local accounts query the
     # registry. For domain accounts use ADSI and use the HomeDirectory.
     #
-    def self.get_home_dir(user, local = false, domain = nil)
-      if local
-        sec = Win32::Security::SID.open(user)
-        key = HKEY + sec.to_s
-        dir = nil
+    def self.get_home_dir(adsi, sid, local)
+      return adsi.get('HomeDirectory') unless local
 
-        begin
-          Win32::Registry::HKEY_LOCAL_MACHINE.open(key) do |reg|
-            dir = reg['ProfileImagePath']
-          end
-        rescue Win32::Registry::Error
-          # Not every local user has a home directory
-        end
-      else
-        domain ||= Socket.gethostname
-        adsi = WIN32OLE.connect("WinNT://#{domain}/#{user},user")
-        dir = adsi.get('HomeDirectory')
+      Win32::Registry::HKEY_LOCAL_MACHINE.open(HKEY + sid) do |reg|
+        reg['ProfileImagePath']
       end
-
-      dir
+    rescue Win32::Registry::Error
+      nil # Not every local user has a profile.
     end
 
     private_class_method :get_home_dir
@@ -75,18 +63,17 @@ module Sys
 
     private_class_method :munge_options
 
-    # An internal, private method for getting a list of groups for
-    # a particular user. The first member is a list of group names,
-    # the second member is the primary group ID.
-    #
-    def self.get_groups(domain, user)
-      array = []
-      adsi = WIN32OLE.connect("WinNT://#{domain}/#{user},user")
-      adsi.groups.each{ |g| array << g.name }
-      [array, adsi.PrimaryGroupId]
+    def self.adsi_user(user, host, domain)
+      if user.localaccount
+        # Qualifying the computer avoids a domain discovery on each local lookup.
+        computer = WIN32OLE.connect("WinNT://#{host},computer")
+        computer.GetObject('user', user.name)
+      else
+        WIN32OLE.connect("WinNT://#{domain || host}/#{user.name},user")
+      end
     end
 
-    private_class_method :get_groups
+    private_class_method :adsi_user
 
     # An internal, private method for getting a list of members for
     # any particular group.
@@ -448,8 +435,6 @@ module Sys
         end
       end
 
-      domain = options[:domain] || host
-
       # rubocop:disable Metrics/BlockLength
       wmi.execquery(query).each do |user|
         uid = user.sid.split('-').last.to_i
@@ -457,7 +442,7 @@ module Sys
         # Because our 'like' query isn't fulproof, let's parse the SID again to make sure
         next if usr.is_a?(Numeric) && usr != uid
 
-        groups, primary_group = *get_groups(domain, user.name)
+        adsi = adsi_user(user, host, options[:domain])
 
         user_object = User.new do |u|
           u.account_type        = user.accounttype
@@ -477,9 +462,9 @@ module Sys
           u.sid_type            = user.sidtype
           u.status              = user.status
           u.uid                 = uid
-          u.gid                 = primary_group
-          u.groups              = groups
-          u.dir                 = get_home_dir(user.name, options[:localaccount], domain)
+          u.gid                 = adsi.PrimaryGroupId
+          u.groups              = adsi.groups.to_enum.map(&:name)
+          u.dir                 = get_home_dir(adsi, u.sid, options[:localaccount])
         end
 
         return user_object
@@ -536,11 +521,10 @@ module Sys
       end
 
       array = []
-      domain = options[:domain] || host
 
       wmi.execquery(query).each do |user|
         uid = user.sid.split('-').last.to_i
-        groups, primary_group = *get_groups(domain, user.name)
+        adsi = adsi_user(user, host, options[:domain])
 
         usr = User.new do |u|
           u.account_type        = user.accounttype
@@ -559,10 +543,10 @@ module Sys
           u.sid                 = user.sid
           u.sid_type            = user.sidtype
           u.status              = user.status
-          u.groups              = groups
+          u.groups              = adsi.groups.to_enum.map(&:name)
           u.uid                 = uid
-          u.gid                 = primary_group
-          u.dir                 = get_home_dir(user.name, options[:localaccount], domain)
+          u.gid                 = adsi.PrimaryGroupId
+          u.dir                 = get_home_dir(adsi, u.sid, options[:localaccount])
         end
 
         array.push(usr)
