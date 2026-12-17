@@ -39,8 +39,8 @@ RSpec.describe Sys::Admin, :windows do
       end
     end
 
-    def with_local_group
-      described_class.add_group(:name => local_group)
+    def with_local_group(options = {})
+      described_class.add_group(options.merge(:name => local_group))
       begin
         yield
       ensure
@@ -61,7 +61,8 @@ RSpec.describe Sys::Admin, :windows do
     end
 
     example 'creates, configures and deletes a local group' do
-      with_local_group do
+      with_local_group(:description => 'initial description') do
+        expect(described_class.get_group(local_group, :localaccount => true).description).to eq('initial description')
         described_class.configure_group(:name => local_group, :description => 'spec group')
         group = described_class.get_group(local_group, :localaccount => true)
         expect(group.description).to eq('spec group')
@@ -276,14 +277,28 @@ RSpec.describe Sys::Admin, :windows do
       example 'add_group sets the description on the group in the requested domain' do
         group_ole = Object.new
         container = Object.new
-        allow(group_ole).to receive_messages(:put => nil, :setinfo => nil)
+        allow(group_ole).to receive(:put).with('description', 'Boys')
+        allow(group_ole).to receive(:setinfo) do
+          expect(group_ole).to have_received(:put).with('description', 'Boys')
+        end
         allow(container).to receive(:create).with('group', 'Dudes').and_return(group_ole)
         allow(WIN32OLE).to receive(:connect).with('WinNT://TESTDOM').and_return(container)
-        allow(WIN32OLE).to receive(:connect).with('WinNT://TESTDOM/Dudes,group').and_return(group_ole)
 
         described_class.add_group(:name => 'Dudes', :domain => 'TESTDOM', :description => 'Boys')
-        expect(container).to have_received(:create).with('group', 'Dudes')
-        expect(group_ole).to have_received(:put).with('description', 'Boys')
+        expect(group_ole).to have_received(:setinfo).once
+      end
+
+      example 'add_group leaves the group unsaved when ADSI rejects a property' do
+        group_ole = Object.new
+        container = Object.new
+        allow(WIN32OLE).to receive(:connect).with("WinNT://#{host},Computer").and_return(container)
+        allow(container).to receive(:create).with('group', 'Editors').and_return(group_ole)
+        allow(group_ole).to receive(:put).with('unknown', 'value').and_raise(WIN32OLERuntimeError, 'invalid property')
+        allow(group_ole).to receive(:setinfo)
+
+        expect{ described_class.add_group(:name => 'Editors', :unknown => 'value') }
+          .to raise_error(Sys::Admin::Error, /invalid property/)
+        expect(group_ole).not_to have_received(:setinfo)
       end
 
       example 'add_user does not pass domain to ADSI put' do

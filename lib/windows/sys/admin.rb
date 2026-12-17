@@ -248,13 +248,8 @@ module Sys
       begin
         adsi = WIN32OLE.connect(moniker)
         group = adsi.create('group', name)
+        options.each{ |option, value| group.put(option.to_s, value) }
         group.setinfo
-
-        unless options.empty?
-          config_opts = options.merge(:name => name)
-          config_opts[:domain] = domain if domain
-          configure_group(config_opts)
-        end
       rescue WIN32OLERuntimeError => err
         raise Error, err
       end
