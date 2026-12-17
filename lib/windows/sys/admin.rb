@@ -63,29 +63,17 @@ module Sys
 
     private_class_method :munge_options
 
-    def self.adsi_user(user, host, domain)
-      if user.localaccount
+    def self.adsi_account(account, host, type)
+      if account.localaccount
         # Qualifying the computer avoids a domain discovery on each local lookup.
         computer = WIN32OLE.connect("WinNT://#{host},computer")
-        computer.GetObject('user', user.name)
+        computer.GetObject(type, account.name)
       else
-        WIN32OLE.connect("WinNT://#{domain || host}/#{user.name},user")
+        WIN32OLE.connect("WinNT://#{account.domain}/#{account.name},#{type}")
       end
     end
 
-    private_class_method :adsi_user
-
-    # An internal, private method for getting a list of members for
-    # any particular group.
-    #
-    def self.get_members(domain, group)
-      array = []
-      adsi = WIN32OLE.connect("WinNT://#{domain}/#{group}")
-      adsi.members.each{ |g| array << g.name }
-      array
-    end
-
-    private_class_method :get_members
+    private_class_method :adsi_account
 
     # Used by the get_login method
     ffi_convention :stdcall
@@ -442,7 +430,7 @@ module Sys
         # Because our 'like' query isn't fulproof, let's parse the SID again to make sure
         next if usr.is_a?(Numeric) && usr != uid
 
-        adsi = adsi_user(user, host, options[:domain])
+        adsi = adsi_account(user, host, 'user')
 
         user_object = User.new do |u|
           u.account_type        = user.accounttype
@@ -524,7 +512,7 @@ module Sys
 
       wmi.execquery(query).each do |user|
         uid = user.sid.split('-').last.to_i
-        adsi = adsi_user(user, host, options[:domain])
+        adsi = adsi_account(user, host, 'user')
 
         usr = User.new do |u|
           u.account_type        = user.accounttype
@@ -622,8 +610,6 @@ module Sys
         end
       end
 
-      domain = options[:domain] || host
-
       wmi.execquery(query).each do |group|
         gid = group.sid.split('-').last.to_i
 
@@ -641,7 +627,7 @@ module Sys
           g.sid          = group.sid
           g.sid_type     = group.sidtype
           g.status       = group.status
-          g.members      = get_members(domain, group.name)
+          g.members      = adsi_account(group, host, 'group').members.to_enum.map(&:name)
         end
 
         return group_object
@@ -698,7 +684,6 @@ module Sys
       end
 
       array = []
-      domain = options[:domain] || host
 
       wmi.execquery(query).each do |group|
         grp = Group.new do |g|
@@ -712,7 +697,7 @@ module Sys
           g.sid          = group.sid
           g.sid_type     = group.sidtype
           g.status       = group.status
-          g.members      = get_members(domain, group.name)
+          g.members      = adsi_account(group, host, 'group').members.to_enum.map(&:name)
         end
 
         array.push(grp)

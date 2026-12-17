@@ -82,6 +82,86 @@ RSpec.describe Sys::Admin, :windows do
     end
   end
 
+  describe 'membership lookups for same-named accounts' do
+    let(:host) { 'LAPTOP' }
+    let(:wmi) { Object.new }
+    let(:row_class) do
+      Struct.new(:name, :domain, :localaccount, :sid, :sidtype, :caption, :description, :installdate, :status,
+                 :accounttype, :disabled, :fullname, :lockout, :passwordchangeable, :passwordexpires,
+                 :passwordrequired)
+    end
+
+    def stub_adsi_accounts(type, name, local_account, domain_account)
+      computer = Object.new
+      allow(computer).to receive(:GetObject).with(type, name).and_return(local_account)
+      allow(WIN32OLE).to receive(:connect).with("WinNT://#{host},computer").and_return(computer)
+      allow(WIN32OLE).to receive(:connect).with("WinNT://CORP/#{name},#{type}").and_return(domain_account)
+    end
+
+    before do
+      allow(WIN32OLE).to receive(:connect).with("winmgmts:{impersonationLevel=impersonate}!//#{host}/root/cimv2")
+                                          .and_return(wmi)
+    end
+
+    context 'when looking up user groups' do
+      let(:local_user) { row_class.new('dberger', host, true, 'S-1-5-21-1-2-3-1001') }
+      let(:domain_user) { row_class.new('dberger', 'CORP', false, 'S-1-5-21-4-5-6-1001') }
+
+      def adsi_user(gid, group_name)
+        user = Object.new
+        group = Sys::Admin::Group.new { |g| g.name = group_name }
+        allow(user).to receive_messages(:PrimaryGroupId => gid, :groups => [group])
+        allow(user).to receive(:get).with('HomeDirectory').and_return('')
+        user
+      end
+
+      before do
+        stub_adsi_accounts('user', 'dberger', adsi_user(513, 'Local Users'), adsi_user(514, 'Staff'))
+      end
+
+      it 'gets memberships from the domain of the matched user' do
+        allow(wmi).to receive(:execquery).and_return([domain_user])
+        user = described_class.get_user('dberger', :host => host, :localaccount => false)
+        expect([user.sid, user.gid, user.groups]).to eq([domain_user.sid, 514, ['Staff']])
+      end
+
+      it 'resolves each enumerated user independently' do
+        allow(wmi).to receive(:execquery).and_return([local_user, domain_user])
+        users = described_class.users(:host => host)
+        expect(users.map { |u| [u.sid, u.gid, u.groups] }).to eq(
+          [[local_user.sid, 513, ['Local Users']], [domain_user.sid, 514, ['Staff']]]
+        )
+      end
+    end
+
+    context 'when looking up group members' do
+      let(:local_group) { row_class.new('Editors', host, true, 'S-1-5-21-1-2-3-1100') }
+      let(:domain_group) { row_class.new('Editors', 'CORP', false, 'S-1-5-21-4-5-6-1100') }
+
+      def adsi_group(member_name)
+        Sys::Admin::Group.new { |g| g.members = [Sys::Admin::User.new { |u| u.name = member_name }] }
+      end
+
+      before do
+        stub_adsi_accounts('group', 'Editors', adsi_group('local-member'), adsi_group('corp-member'))
+      end
+
+      it 'gets members from the domain of the matched group' do
+        allow(wmi).to receive(:execquery).and_return([domain_group])
+        group = described_class.get_group('Editors', :host => host, :localaccount => false)
+        expect([group.sid, group.members]).to eq([domain_group.sid, ['corp-member']])
+      end
+
+      it 'resolves each enumerated group independently' do
+        allow(wmi).to receive(:execquery).and_return([local_group, domain_group])
+        groups = described_class.groups(:host => host)
+        expect(groups.map { |g| [g.sid, g.members] }).to eq(
+          [[local_group.sid, ['local-member']], [domain_group.sid, ['corp-member']]]
+        )
+      end
+    end
+  end
+
   context 'singleton methods' do
     describe 'get_login' do
       example 'get_login basic functionality' do
