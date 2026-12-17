@@ -1,24 +1,21 @@
 ## 2.0.0 - ???
 * Solaris support has been removed.
-* The get_login method now accepts an optional `session` argument that controls
-  the underlying behavior.
+* The `Admin.get_login` method now accepts an optional `session` argument that
+  controls the underlying behavior.
 * Updates for BSD, including lastlog collection.
 * Users and groups are now comparable.
-* Fixed FFI function signatures, struct layouts, pointer allocations, and
-  return-value error handling across macOS, Linux, and BSD (including attaching
-  `getlogin_r` and fixing `pread` return type on Linux).
-* Optimized macOS lastlog collection: `Admin.users` now reads last-login
-  records in a single `utmpx` wtmp pass, `Admin.get_user` uses
-  `getlastlogxbyname`, `Admin.get_login` skips lastlog lookup, and empty
-  `login_device`/`login_host` strings are normalized to `nil`.
-* Updated Unix `User#groups` to use `getgrouplist(3)` so it includes the
-  primary group and nested groups, and added optional `system:`, `nested:`,
-  and `supplemental:` filter arguments.
+* Fixed function signatures, struct layouts, pointer allocations, and
+  return-value error handling across platforms.
+* Optimized lastlog collection on macos and `login_device`/`login_host` are now
+  normalized to nil if empty.
+* Updated Unix `User#groups` so that it includes the primary group and nested
+  groups, along with optional `system:`, `nested:`, and `supplemental:` filter
+  arguments.
 * Added an optional `system:` argument to `Admin.users` and `Admin.groups` on
   Unix platforms to exclude underscore-prefixed system accounts and groups.
 * Removed the global `FFI::Pointer#read_array_of_string` monkey-patch in favor
   of a private NULL-safe helper.
-* Excluded `.gem` files and removed stale `.rdoc` references from the gemspec.
+* Minor gemspec updates and cleanup.
 
 ## 1.9.0 - 17-Feb-2026
 * The win32ole and win32-registry gems are now dependencies for Windows since
