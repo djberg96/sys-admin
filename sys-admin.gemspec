@@ -10,11 +10,9 @@ Gem::Specification.new do |spec|
   spec.homepage   = 'http://www.github.com/djberg96/sys-admin'
   spec.summary    = 'A unified, cross platform replacement for the "etc" library.'
   spec.test_files = Dir['spec/*.rb']
-  spec.files      = Dir['**/*'].reject{ |f| f.include?('git') }
+  spec.files      = Dir['**/*'].reject{ |f| f.include?('git') || f.end_with?('.gem') }
   spec.cert_chain = ['certs/djberg96_pub.pem']
 
-  spec.extra_rdoc_files = Dir['*.rdoc']
-	
   spec.add_dependency('ffi', '~> 1.1')
 
   if Gem.win_platform?
